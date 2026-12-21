@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>邊緣拉伸濾鏡</title>
-<meta name="claude:search" content="相片濾鏡工具：模擬超廣角鏡頭，從中央到邊緣連續漸變，臉變小、身體往外拉長，類似 Instagram 的廣角拉伸自拍濾鏡。可以選照片或拍照，拖曳移動中心，調整強度、視野和殘影，再存成圖片。深灰底、淡紫色按鈕的相機介面。Radial edge stretch warp photo filter.">
+<meta name="claude:search" content="相片濾鏡工具：中間的臉幾乎不變形，從頭的邊緣開始往外拉伸，身體和手臂拉得很長，類似 Instagram 的廣角拉伸自拍濾鏡。可以選照片或拍照，拖曳移動中心，調整強度、視野和殘影，再存成圖片。深灰底、淡紫色按鈕的相機介面。Radial edge stretch warp photo filter.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:dark;--bg:#191c20;--panel:#262b31;--line:#454d57;--ink:#f3f0f5;--soft:#b9bcc4;--lilac:#d9c8ea}
@@ -25,6 +25,7 @@ button[aria-pressed=true]{background:var(--ink);color:#191c20}
 #view{position:absolute;display:block}
 #ring{position:absolute;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #0008;transform:translate(-50%,-50%);pointer-events:none;opacity:0;transition:opacity .25s}
 #ring.on{opacity:1}
+#ring.guide{opacity:.7;border-style:dashed}
 #msg{position:absolute;left:16px;right:16px;bottom:12px;margin:auto;width:fit-content;max-width:calc(100% - 32px);background:#000b;color:#fff;border-radius:10px;padding:6px 12px;font-size:14px;pointer-events:none}
 </style>
 <main id="stage" tabindex="0" role="application" aria-label="濾鏡預覽，拖曳或用方向鍵移動中心">
@@ -49,7 +50,7 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--lilac)}
 </style>
 <section id="panel" aria-label="控制">
   <h1>邊緣拉伸濾鏡</h1>
-  <p class="tip">從中央到邊緣連續變形，越外面拉得越長。原版的中心固定在畫面正中間，也可以拖曳移動。</p>
+  <p class="tip">臉放在畫面正中間會保持正常，從頭的邊緣開始往外拉。臉靠太近或偏離中間，頭頂就會被拉長。</p>
   <div class="row">
     <label class="btn main">選照片<input id="pick" type="file" accept="image/*"></label>
     <label class="btn main" id="shootL">自拍<input id="shoot" type="file" accept="image/*" capture="user"></label>
@@ -79,9 +80,10 @@ const VS=`attribute vec2 p;varying vec2 q;void main(){q=vec2(p.x*.5+.5,.5-p.y*.5
 const FS=`precision highp float;
 varying vec2 q;uniform sampler2D img;uniform vec2 size,c;uniform float a,k,b;
 // 超廣角鏡頭 (rectilinear lens)。r = 輸出畫面離中心的距離 (以短邊為 1)，回傳要去原圖哪裡取色。
-// 變形從中心就開始，並且一路平滑加重。k = 強度，a = 視野 (越大，臉越小、拍進越多)。
-// 指數 .38 和預設 k、a 都是從四張原版成品照量出來的。
-float warp(float r){return a*r*pow(1.+k*k*r*r,-.38);}
+// 中間 (臉) 幾乎不變形，到頭的邊緣附近才開始往外拉，越外面越長。
+// k = 強度，a = 視野 (越大，臉越小、拍進越多)。3.5、.2286 和預設 k 是用原版成品照上的對應點、
+// 邊緣橫紋和抽繩編織間距一起推出來的。
+float warp(float r){return a*r*pow(1.+pow(k*r,3.5),-.2286);}
 void main(){
   vec2 d=(q-c)*size;float r=length(d);
   vec2 dir=r>0.?d/r:vec2(0.);
@@ -111,10 +113,10 @@ function draw(){
   const m=Math.min(W,H),t=+$('power').value/100;
   gl.viewport(0,0,W,H);
   gl.uniform2f(U.size,W/m,H/m);gl.uniform2f(U.c,cx,cy);
-  const k=raw?0:t*5.6;                     // 50 → 2.8
+  const k=raw?0:t*6;                       // 50 → 3.0
   const near=Math.max(.02,Math.min(cx*W,(1-cx)*W,cy*H,(1-cy)*H)/m);
   // 原版的視野比原圖稍寬：離左右邊界還有約 1/20 畫面寬時就取到原圖邊緣，再外面是邊緣像素拉出的橫紋。
-  const full=Math.pow(1+(k*near*.9014)**2,.38)/(k?.9014:1);
+  const full=Math.pow(1+(k*near*.9014)**3.5,.2286)/(k?.9014:1);
   gl.uniform1f(U.k,k);
   gl.uniform1f(U.a,1+(full-1)*$('view2').value/100);
   gl.uniform1f(U.b,raw?0:$('blur').value/100*.2);
@@ -126,7 +128,7 @@ function fit(){
   placeRing();
 }
 function placeRing(){
-  const w=view.offsetWidth,h=view.offsetHeight,d=44;
+  const w=view.offsetWidth,h=view.offsetHeight,d=video?Math.min(w,h)*.5:44; // 即時鏡頭時是「臉不變形」的範圍
   Object.assign(ring.style,{left:view.offsetLeft+cx*w+'px',top:view.offsetTop+cy*h+'px',width:d+'px',height:d+'px'});
 }
 function showRing(){placeRing();ring.classList.add('on');clearTimeout(ringT);ringT=setTimeout(()=>ring.classList.remove('on'),900)}
@@ -159,29 +161,29 @@ stage.addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0
 const pol=document.permissionsPolicy||document.featurePolicy;
 const camOK=!!navigator.mediaDevices?.getUserMedia&&(pol?.allowsFeature?pol.allowsFeature('camera'):window.top===window);
 $('live').hidden=!camOK;$('shootL').hidden=camOK;
-function stopLive(){if(!video)return;video.srcObject.getTracks().forEach(t=>t.stop());video=null;$('live').textContent='即時鏡頭'}
+function stopLive(){if(!video)return;video.srcObject.getTracks().forEach(t=>t.stop());video=null;ring.className='';placeRing();$('live').textContent='即時鏡頭'}
 $('live').addEventListener('click',async()=>{
   if(video){stopLive();say('已定格，可以存圖');return}
   try{
     const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1920},height:{ideal:1080}},audio:false});
     const v=document.createElement('video');v.muted=v.playsInline=true;v.srcObject=st;await v.play();
-    video=v;$('live').textContent='定格';setRaw(false);say('');
+    video=v;$('live').textContent='定格';setRaw(false);ring.classList.add('guide');placeRing();say('把臉放進虛線圈，頭就不會往上噴（圈不會存進照片）',5000);
     const tick=()=>{if(video!==v)return;if(v.videoWidth)setSource(v,v.videoWidth,v.videoHeight,true);requestAnimationFrame(tick)};
     tick();
   }catch(e){say(e.name==='NotAllowedError'?'鏡頭權限沒有開，請在瀏覽器允許後再試':'找不到可用的鏡頭')}
 });
 
 // ---------- 控制 ----------
-let saved={};try{saved=JSON.parse(localStorage.getItem('edge-stretch-3'))||{}}catch{}
+let saved={};try{saved=JSON.parse(localStorage.getItem('edge-stretch-4'))||{}}catch{}
 const labels=()=>KEYS.forEach(k=>$(k).parentElement.querySelector('output').textContent=$(k).value);
 KEYS.forEach(k=>{
   if(saved[k]!=null)$(k).value=saved[k];
   $(k).addEventListener('input',()=>{setRaw(false);labels();draw();
-    try{localStorage.setItem('edge-stretch-3',JSON.stringify(Object.fromEntries(KEYS.map(x=>[x,$(x).value]))))}catch{}});
+    try{localStorage.setItem('edge-stretch-4',JSON.stringify(Object.fromEntries(KEYS.map(x=>[x,$(x).value]))))}catch{}});
 });
 function setRaw(v){raw=v;$('cmp').setAttribute('aria-pressed',v)}
 $('cmp').addEventListener('click',()=>{setRaw(!raw);draw()});
-$('reset').addEventListener('click',()=>{KEYS.forEach(k=>$(k).value=DEF[k]);try{localStorage.removeItem('edge-stretch-3')}catch{}cx=.5;cy=.5;setRaw(false);labels();draw();showRing()});
+$('reset').addEventListener('click',()=>{KEYS.forEach(k=>$(k).value=DEF[k]);try{localStorage.removeItem('edge-stretch-4')}catch{}cx=.5;cy=.5;setRaw(false);labels();draw();showRing()});
 const move=(x,y)=>{cx=Math.min(1,Math.max(0,x));cy=Math.min(1,Math.max(0,y));draw();showRing()};
 let drag=false;
 const at=e=>{const r=view.getBoundingClientRect();move((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)};
@@ -232,6 +234,10 @@ function demo(){
 const ro=new ResizeObserver(fit);ro.observe(stage);
 labels();demo();
 }
+</script>
+</body>
+</html>
+
 </script>
 </body>
 </html>
